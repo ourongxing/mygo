@@ -76,5 +76,12 @@ func paintTexture(p *Painter, src ImageSource, box Rect, fit Fit) {
 		return
 	}
 	iw, ih := float32(img.W), float32(img.H)
-	p.image(img, box, p.fitted(box, iw, ih, fit), iw, ih, false)
+	dst := p.fitted(box, iw, ih, fit)
+	// Native pixel art follows the same magnification rule as Bitmap.
+	nearest := false
+	if n, ok := src.(interface{ NearestNeighbor() bool }); ok && n.NearestNeighbor() {
+		d := p.snap(dst)
+		nearest = d.W >= iw && d.H >= ih
+	}
+	p.image(img, box, dst, iw, ih, nearest)
 }

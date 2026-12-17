@@ -1,0 +1,20 @@
+package main
+
+var Beacon vec2
+var Lantern vec2
+var Cabin vec2
+var Pulse float
+
+func glow(p vec2, radius float) float {
+	d := max(0, 1-length(p)/radius)
+	return d * d
+}
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	c := image0At(pos)
+	light := glow(pos-Beacon, 48)*Pulse + glow(pos-Lantern, 31) + glow(pos-Cabin, 32)
+	ambient := vec3(0.29, 0.43, 0.69)
+	c.rgb *= mix(ambient, vec3(1.4, 1.16, 0.86), min(light*1.8, 1))
+	c.rgb += vec3(0.42, 0.24, 0.05) * light
+	return c
+}

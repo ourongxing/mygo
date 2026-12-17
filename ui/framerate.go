@@ -29,6 +29,16 @@ type refreshHost interface {
 	setFrameRate(fps float32)
 }
 
+// RefreshRate returns the maximum refresh rate in Hz of the display
+// showing the drawing, or zero if the host does not report one. It can
+// change as a window moves from one display to another.
+func (p *Painter) RefreshRate() float32 {
+	if h, ok := p.e.host.(refreshHost); ok {
+		return h.refreshRate()
+	}
+	return 0
+}
+
 // AnimationFrameRate is AnimationFrame for a drawing that looks as smooth
 // at fps frames a second as at the display's rate, as a record turning, a
 // slow wave or a level meter: the window paints it again that often,
@@ -48,11 +58,7 @@ func (p *Painter) AnimationFrameRate(fps float32) {
 		return
 	}
 	e := p.e
-	hz := float32(0)
-	rh, _ := e.host.(refreshHost)
-	if rh != nil {
-		hz = rh.refreshRate()
-	}
+	hz := p.RefreshRate()
 	every := 1
 	if hz > 0 {
 		// A display of 59.94 Hz draws 30 frames a second every 2.

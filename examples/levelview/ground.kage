@@ -1,0 +1,39 @@
+package main
+
+var Focus vec2
+var Rotation vec2
+var Squash float
+var Yard vec3
+var Trail vec3
+var Stream vec4
+var Time float
+
+func grain(p vec2) float {
+	q := fract(p * vec2(.1031, .0973))
+	q += dot(q, q.yx+33.33)
+	return fract((q.x + q.y) * q.x)
+}
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	d := (pos - rectSize()/2) * vec2(1, 1/Squash)
+	p := Focus + vec2(dot(d, Rotation), dot(d, vec2(-Rotation.y, Rotation.x)))
+	n := grain(floor(p)) - .5
+	h := p.y - Yard.y
+	bend := sin(h*6.283185/Trail.y) * Trail.x * clamp((h-340)/300, 0, 1)
+	path := length(p-Yard.xy) - Yard.z
+	if h > 0 {
+		path = min(path, abs(p.x-Yard.x-bend)-Trail.z)
+	}
+	t := smoothstep(-3, 7, path+5*n)
+	patch := .5 + .24*sin(p.x*.036+p.y*.012) + .25*cos(p.y*.042-p.x*.022)
+	c := mix(vec3(.65, .44, .30), mix(vec3(.38, .38, .20), vec3(.54, .37, .24), smoothstep(.38, .72, patch+n*.24)), t)
+	river := abs(p.y-Stream.x-Stream.y*sin(p.x*6.283185/Stream.z)) - Stream.w
+	if river+n*2 < 0 {
+		ripple := grain(floor((p - vec2(Time*18, 0)) * vec2(.12, .65)))
+		c = vec3(.19, .33, .37) + .13*ripple
+		if river > -2 || ripple > .98 {
+			c += .25
+		}
+	}
+	return vec4(c+n*.10, 1)
+}

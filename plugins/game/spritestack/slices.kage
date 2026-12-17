@@ -1,0 +1,42 @@
+package main
+
+// Undo the camera's squash and turn at the pixel center, then pick one texel.
+var InverseSquash float
+var Pass int
+var Indexed int
+var Reveal vec4
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	d := (pos - rectSize()*0.5) * vec2(1, InverseSquash)
+	rotation := vec2(instanceData(4), instanceData(5))
+	q := vec2(dot(d, rotation), dot(d, vec2(-rotation.y, rotation.x)))
+	h := instanceData(2)
+	if instanceData(0) < 0 {
+		return vec4(0.01, 0.035, 0.065, 0.34) * (1 - step(h*h, dot(q, q)))
+	}
+	if q.x < -h || q.x >= h || q.y < -instanceData(3) || q.y >= instanceData(3) {
+		return vec4(0)
+	}
+	c := image0At(floor(vec2(instanceData(0), instanceData(1))+q) + 0.5)
+	z := instanceData(6)
+	if z < 0 {
+		z = -z
+		d := (dst.xy - Reveal.xy) * Reveal.zw
+		// Keep the middle clear. A stipple next to the player would create
+		// false height edges in a later lighting pass.
+		hole := 2 * (1 - dot(d, d))
+		if mod(floor(dst.x)+2*floor(dst.y), 5)*.2 < hole {
+			return vec4(0)
+		}
+	}
+	if Pass == 1 {
+		return vec4(z, 0, 0, 1) * step(.5, c.a)
+	}
+	if Pass == 2 {
+		return vec4(c.rg, z*c.a, c.a)
+	}
+	if Indexed != 0 && c.a > 0 {
+		return image1At(floor(c.rg*255+.5) + .5)
+	}
+	return c
+}

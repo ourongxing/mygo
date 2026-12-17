@@ -1194,7 +1194,7 @@ func (r *Renderer) gpuTexture(img *scene.Image) uintptr {
 		t.lastFrame = r.frame
 		return t.tex
 	}
-	tex := id(img.GPU.GPUTexture(scene.Metal, uintptr(r.device)))
+	tex := id(img.GPU.GPUTexture(scene.Metal, uintptr(r.device), uintptr(r.queue)))
 	if tex == 0 {
 		return 0
 	}

@@ -572,14 +572,17 @@ type GPUSource interface {
 	// GPUTexture returns a new texture of device, of the API api, that
 	// shows the image's pixels now, which the renderer owns, or 0 where it
 	// has none for api: the renderer then draws the image's pixels.
-	GPUTexture(api GPUAPI, device uintptr) uintptr
+	// A producer may submit work to the renderer's command queue for
+	// ordered sampling. Queue is zero for an independent reader.
+	GPUTexture(api GPUAPI, device, queue uintptr) uintptr
 }
 
 // GPUAPI names the API of a GPU renderer, for a GPUSource.
 type GPUAPI uint8
 
 const (
-	// Metal: device is an id<MTLDevice>, the texture an id<MTLTexture>.
+	// Metal: device is an id<MTLDevice>, queue an id<MTLCommandQueue>,
+	// and the texture an id<MTLTexture>.
 	Metal GPUAPI = iota + 1
 	// Direct3D11: device is an ID3D11Device*, the texture an
 	// ID3D11ShaderResourceView*.

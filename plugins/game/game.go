@@ -54,7 +54,8 @@ const maxCatchUp = 250 * time.Millisecond
 // position, as PhysicalKey: KeyW is the key in W's place whatever the
 // layout, as games want for WASD.
 type Input struct {
-	down, pressed, released map[ui.Key]bool
+	down, pressed, released         map[ui.Key]bool
+	mods, modsPressed, modsReleased ui.Modifiers
 
 	x, y                         float32
 	inside                       bool
@@ -66,6 +67,22 @@ type Input struct {
 
 func newInput() *Input {
 	return &Input{down: map[ui.Key]bool{}, pressed: map[ui.Key]bool{}, released: map[ui.Key]bool{}}
+}
+
+// Modifiers returns the modifiers held at the last keyboard event.
+func (in *Input) Modifiers() ui.Modifiers { return in.mods }
+
+// PressedModifiers returns the modifiers pressed since the preceding
+// step. A game can use Shift as an action even if it was tapped alone.
+func (in *Input) PressedModifiers() ui.Modifiers { return in.modsPressed }
+
+// ReleasedModifiers returns modifiers released since the preceding step.
+func (in *Input) ReleasedModifiers() ui.Modifiers { return in.modsReleased }
+
+func (in *Input) modifiers(m ui.Modifiers) {
+	in.modsPressed |= m &^ in.mods
+	in.modsReleased |= in.mods &^ m
+	in.mods = m
 }
 
 // Down reports whether k is held.
@@ -107,6 +124,7 @@ func (in *Input) Focused() bool { return in.focused }
 
 // step forgets what happened before this step.
 func (in *Input) step() {
+	in.modsPressed, in.modsReleased = 0, 0
 	clear(in.pressed)
 	clear(in.released)
 	in.bPressed, in.bReleased = [3]bool{}, [3]bool{}
@@ -116,6 +134,7 @@ func (in *Input) step() {
 // releaseAll lets go of everything held, as when the window loses the
 // keyboard, whose releases never come.
 func (in *Input) releaseAll() {
+	in.modifiers(0)
 	for k := range in.down {
 		in.released[k] = true
 	}
@@ -130,15 +149,18 @@ func (in *Input) releaseAll() {
 
 // loop is what a View keeps from frame to frame.
 type loop struct {
-	game Game
-	in   *Input
-	last time.Time
-	lag  time.Duration
+	game          Game
+	in            *Input
+	last          time.Time
+	lag           time.Duration
+	paced, waking bool
 }
 
 func (l *loop) rate() int {
-	if r, ok := l.game.(interface{ Rate() int }); ok && r.Rate() > 0 {
-		return r.Rate()
+	if r, ok := l.game.(interface{ Rate() int }); ok {
+		if hz := r.Rate(); hz > 0 {
+			return hz
+		}
 	}
 	return Rate
 }
@@ -147,6 +169,7 @@ func (l *loop) rate() int {
 // takes it.
 func (l *loop) key(ev ui.KeyEvent, down bool) bool {
 	in := l.in
+	in.modifiers(ev.Mods)
 	if down && ev.Mods&(ui.Super|ui.Ctrl|ui.Alt) != 0 {
 		return false // the menus' shortcuts
 	}
@@ -190,7 +213,6 @@ func (l *loop) pointer(ev ui.PointerEvent) {
 }
 
 func (l *loop) draw(p *ui.Painter, r ui.Rect) {
-	p.AnimationFrame()
 	l.in.w, l.in.h = r.W, r.H
 	step := time.Second / time.Duration(l.rate())
 	now := frameTime(p)
@@ -202,7 +224,15 @@ func (l *loop) draw(p *ui.Painter, r ui.Rect) {
 	for l.lag >= step {
 		l.game.Update(l.in)
 		l.in.step()
+		l.waking = false
 		l.lag -= step
+	}
+	if paced, ok := l.game.(interface{ FrameRate() float32 }); ok && !l.waking {
+		fps := paced.FrameRate()
+		l.paced = fps > 0
+		p.AnimationFrameRate(fps)
+	} else {
+		p.AnimationFrame()
 	}
 	l.game.Draw(p, r, float64(l.lag)/float64(step))
 }
@@ -212,8 +242,10 @@ var frameTime = func(p *ui.Painter) time.Time { return p.Now() }
 
 // View creates an element that runs g: Update in fixed steps of the game's
 // rate, with the keys, pointer and wheel the element takes as Input, and
-// Draw every frame, as long as it shows (ui.Painter.AnimationFrame): a
-// frame runs no binding and lays nothing out. It takes the keyboard focus
+// Draw every frame, as long as it shows. An optional FrameRate() float32
+// method requests a display rate through ui.Painter.AnimationFrameRate
+// (zero for every refresh), independently of the fixed Update rate.
+// A frame runs no binding and lays nothing out. It takes the keyboard focus
 // as it appears and when clicked, and the platform lets go of the keys held
 // as the window loses the keyboard. Size it as any element, with its Style:
 //
@@ -221,15 +253,39 @@ var frameTime = func(p *ui.Painter) time.Time { return p.Now() }
 func View(g Game) ui.Element {
 	l := &loop{game: g, in: newInput()}
 	e := ui.Box().Focusable()
-	e.OnKey(func(ev ui.KeyEvent) bool { return l.key(ev, true) })
-	e.OnKeyUp(func(ev ui.KeyEvent) bool { return l.key(ev, false) })
+	// A slow animation may be waiting on a timer. On an input edge, resume
+	// display frames until an update has consumed the event.
+	wake := func() {
+		if l.paced && !l.waking {
+			l.waking = true
+			e.Repaint()
+		}
+	}
+	key := func(ev ui.KeyEvent, down bool) bool {
+		before := l.in.mods
+		handled := l.key(ev, down)
+		// Modifier-only events belong to the window, but the game
+		// still needs to sample the new state without a timer delay.
+		if before != l.in.mods || handled && !ev.Repeat {
+			wake()
+		}
+		return handled
+	}
+	e.OnKey(func(ev ui.KeyEvent) bool { return key(ev, true) })
+	e.OnKeyUp(func(ev ui.KeyEvent) bool { return key(ev, false) })
 	e.OnFocus(func(in bool) {
 		l.in.focused = in
 		if !in {
 			l.in.releaseAll()
 		}
+		wake()
 	})
-	e.OnPointer(l.pointer)
+	e.OnPointer(func(ev ui.PointerEvent) {
+		l.pointer(ev)
+		if ev.Kind == ui.PointerPress || ev.Kind == ui.PointerRelease || ev.Kind == ui.PointerCancel {
+			wake()
+		}
+	})
 	e.OnPointerMove(func(x, y float32) { l.pointer(ui.PointerEvent{Kind: ui.PointerMove, X: x, Y: y}) })
 	e.OnHover(func(in bool) {
 		if !in {
@@ -239,6 +295,7 @@ func View(g Game) ui.Element {
 	e.OnScroll(func(ev ui.ScrollEvent) bool {
 		l.in.wheelX += ev.DX
 		l.in.wheelY += ev.DY
+		wake()
 		return true
 	})
 	e.Draw(l.draw)

@@ -1508,7 +1508,7 @@ type gpuSource struct {
 	tex  id
 }
 
-func (g *gpuSource) GPUTexture(api scene.GPUAPI, device uintptr) uintptr {
+func (g *gpuSource) GPUTexture(api scene.GPUAPI, device, _ uintptr) uintptr {
 	if !g.give || api != scene.Metal {
 		return 0
 	}

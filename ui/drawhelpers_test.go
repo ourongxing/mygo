@@ -150,12 +150,13 @@ func TestStrokeDashedAndDrawOver(t *testing.T) {
 // rounded to what the display shows evenly, and tells the display to
 // refresh as often while nothing else moves.
 func TestAnimationFrameRate(t *testing.T) {
-	var fps float32
+	var fps, reported float32
 	full := false
 	draws := 0
 	tt := newTesterWith(func(h *testHost) { h.hz = 120 }, func() {
 		Box().Style(style.Width(100), style.Height(20)).Draw(func(p *Painter, r Rect) {
 			draws++
+			reported = p.RefreshRate()
 			if fps > 0 {
 				p.AnimationFrameRate(fps)
 			}
@@ -188,6 +189,7 @@ func TestAnimationFrameRate(t *testing.T) {
 		every   int
 		told    float32
 	}{
+		{160, 80, 2, 80},
 		{120, 60, 2, 60},
 		{120, 50, 2, 60}, // what the display shows evenly, at least as many
 		{120, 30, 4, 30},
@@ -197,6 +199,9 @@ func TestAnimationFrameRate(t *testing.T) {
 		fps = c.fps
 		if got, want := paints(c.hz, 24), 24/c.every; got < want-1 || got > want {
 			t.Errorf("at %v Hz asking for %v: painted %d of 24 refreshes, want %d", c.hz, c.fps, got, want)
+		}
+		if reported != c.hz {
+			t.Errorf("reported %v Hz on a %v Hz display", reported, c.hz)
 		}
 		if tt.h.frameRate != c.told {
 			t.Errorf("at %v Hz asking for %v: told the surface %v frames a second, want %v", c.hz, c.fps, tt.h.frameRate, c.told)

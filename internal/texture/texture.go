@@ -207,7 +207,7 @@ func (t *Texture) Frame(key any, invalidate func()) *scene.Image {
 
 // GPUTexture wraps the surface shown in a texture of the renderer, with no
 // copy: Metal's, on macOS. Main thread only.
-func (s *state) GPUTexture(api scene.GPUAPI, device uintptr) uintptr {
+func (s *state) GPUTexture(api scene.GPUAPI, device, _ uintptr) uintptr {
 	if api != scene.Metal || s.img == nil {
 		return 0
 	}

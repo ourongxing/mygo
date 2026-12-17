@@ -1424,13 +1424,22 @@ func (b *Builder) addInstances(op *scene.Op, fx *scene.EffectOp, cur *clip) {
 			batch.Textures[i] = b.imageTexture(img)
 		}
 	}
-	for k := range fx.InstanceCount() {
+	// A batch can have tens of thousands of instances. Reserve its room
+	// once, and only fit corners for shaders that asked for them.
+	n := fx.InstanceCount()
+	b.Instances = slices.Grow(b.Instances, n)
+	rounded := op.Radii != [4]float32{}
+	for k := range n {
 		quad, size := fx.InstanceRect(k)
 		if quad.Empty() {
 			continue
 		}
-		in := shared
-		in.Rect, in.Radii = rect(quad), scene.Corners(quad, op.Radii, op.Continuous)
+		b.Instances = append(b.Instances, shared)
+		in := &b.Instances[len(b.Instances)-1]
+		in.Rect = rect(quad)
+		if rounded {
+			in.Radii = scene.Corners(quad, op.Radii, op.Continuous)
+		}
 		var data [4][4]float32
 		for j, w := range fx.InstanceData(k) {
 			if j < scene.MaxInstanceData {
@@ -1439,7 +1448,6 @@ func (b *Builder) addInstances(op *scene.Op, fx *scene.EffectOp, cur *clip) {
 		}
 		in.Inner, in.Color, in.Color2, in.Border = data[0], data[1], data[2], data[3]
 		in.Grad = [4]float32{size[0], size[1], 2, float32(int(fx.Instance) + k)}
-		b.Instances = append(b.Instances, in)
 		batch.Count++
 	}
 	if batch.Count > 0 {

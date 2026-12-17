@@ -295,3 +295,104 @@ func TestBudget(t *testing.T) {
 		t.Errorf("%d draws, %d steps", g.draws, g.steps)
 	}
 }
+
+func TestModifierEdges(t *testing.T) {
+	in := newInput()
+	l := loop{in: in}
+	l.key(ui.KeyEvent{Code: ui.CodeShiftLeft, Mods: ui.Shift}, true)
+	l.key(ui.KeyEvent{Code: ui.CodeShiftLeft}, false)
+	if in.Modifiers() != 0 || in.PressedModifiers() != ui.Shift || in.ReleasedModifiers() != ui.Shift {
+		t.Fatal("shift tap lost between steps")
+	}
+	in.step()
+	l.key(ui.KeyEvent{Code: ui.CodeShiftRight, Mods: ui.Shift}, true)
+	in.step()
+	l.key(ui.KeyEvent{Key: ui.KeyW, Mods: ui.Shift}, true)
+	if in.Modifiers() != ui.Shift || in.PressedModifiers() != 0 || in.ReleasedModifiers() != 0 {
+		t.Fatal("holding Shift retriggered the action")
+	}
+	in.releaseAll()
+	if in.Modifiers() != 0 || in.ReleasedModifiers() != ui.Shift {
+		t.Fatal("Shift held after focus left")
+	}
+}
+
+type pacedGame struct {
+	stepper
+	fps float32
+}
+
+func (g *pacedGame) FrameRate() float32 { return g.fps }
+
+func TestIndependentFrameRate(t *testing.T) {
+	g := &pacedGame{fps: 5}
+	now := time.Unix(1000, 0)
+	tt := gameTester(t, g, &now)
+	defer tt.Close()
+	// A press between slow paints must not wait for the timer, even
+	// when it arrives too early to run a simulation step.
+	now = now.Add(5 * time.Millisecond)
+	tt.KeyPress(0, ui.KeySpace)
+	if g.steps != 0 || !tt.FrameRequested() {
+		t.Fatalf("steps %d, next frame %v", g.steps, tt.FrameRequested())
+	}
+	now = now.Add(15 * time.Millisecond)
+	tt.Frame()
+	if g.steps != 1 || g.spacePressed != 1 {
+		t.Fatalf("steps %d, presses %d", g.steps, g.spacePressed)
+	}
+	g.fps = 0
+	now = now.Add(180 * time.Millisecond)
+	tt.Advance(210 * time.Millisecond)
+	if g.steps != 12 || g.spacePressed != 1 || !tt.FrameRequested() {
+		t.Fatalf("steps %d, presses %d, next frame %v", g.steps, g.spacePressed, tt.FrameRequested())
+	}
+}
+
+// Check input through the view, including raw platform events for
+// modifier-only keys, between two scheduled low-rate paints.
+func TestPacedInputEdges(t *testing.T) {
+	for _, edge := range []string{"shift", "shift up", "key up", "pointer up"} {
+		t.Run(edge, func(t *testing.T) {
+			g := &pacedGame{fps: 5}
+			now := time.Unix(1000, 0)
+			tt := gameTester(t, g, &now)
+			defer tt.Close()
+			if edge != "shift" {
+				now = now.Add(20 * time.Millisecond)
+			}
+			switch edge {
+			case "shift up":
+				tt.CodeDown(ui.Shift, ui.CodeShiftLeft)
+			case "key up":
+				tt.KeyPress(0, ui.KeyW)
+			case "pointer up":
+				tt.Press(ui.Point{X: 40, Y: 30}, 0)
+			}
+			tt.Frame()
+			before := g.steps
+			now = now.Add(3 * time.Millisecond)
+			switch edge {
+			case "shift":
+				if tt.CodeDown(ui.Shift, ui.CodeShiftLeft) {
+					t.Fatal("claimed modifier")
+				}
+			case "shift up":
+				tt.CodeUp(0, ui.CodeShiftLeft)
+			case "key up":
+				tt.KeyRelease(0, ui.KeyW)
+			case "pointer up":
+				tt.Release(ui.Point{X: 40, Y: 30})
+			}
+			tt.Frame()
+			if !tt.FrameRequested() {
+				t.Fatal("waiting for the slow timer")
+			}
+			now = now.Add(17 * time.Millisecond)
+			tt.Frame()
+			if g.steps != before+1 || edge == "key up" && g.wReleased != 1 {
+				t.Fatalf("steps %d -> %d, releases %d", before, g.steps, g.wReleased)
+			}
+		})
+	}
+}

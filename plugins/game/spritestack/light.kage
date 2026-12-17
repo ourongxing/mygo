@@ -1,0 +1,51 @@
+package main
+
+var Lights [16]vec4
+var Colors [16]vec4
+var Count int
+var Rise float
+var Ambient vec3
+var Depth float
+var Indexed int
+
+func heightAt(p vec2) float {
+	t := image1At(p)
+	if Indexed != 0 {
+		return t.b * 255
+	}
+	return t.r * 255
+}
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	o := image1At(pos)
+	h := o.r * 255
+	c := image0At(pos)
+	if Indexed != 0 {
+		h = o.b * 255
+	}
+	if Indexed != 0 && o.a > 0 {
+		c = image2At(floor(o.rg*255+.5) + .5)
+	}
+	u := heightAt(pos - vec2(0, 1))
+	d := heightAt(pos + vec2(0, 1))
+	l := heightAt(pos - vec2(1, 0))
+	r := heightAt(pos + vec2(1, 0))
+
+	edge := max(max(u, d), max(l, r)) - h
+	shade := 1 - .55*step(4, edge)
+	if h > 0 {
+		shade *= 1 + .20*clamp((r+d-l-u)*.18, -1, 1)
+	} else {
+		shade *= 1 - .21*step(2, heightAt(pos-vec2(3, 3)))
+	}
+	// Apply the nonnegative ambient term before shading the surface.
+	color := max(c.rgb * Ambient, vec3(0)) * shade
+	for i := 0; i < Count; i++ {
+		a := Lights[i]
+		q := pos - a.xy + vec2(0, h*Rise)
+		q.y *= Depth
+		t := max(0, 1-length(q)/a.z)
+		color += Colors[i].rgb * a.w * t * t * (c.rgb + .24*c.a)
+	}
+	return vec4(min(color, vec3(c.a)), c.a)
+}

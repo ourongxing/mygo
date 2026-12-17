@@ -102,7 +102,7 @@ func TestPresentAndFrame(t *testing.T) {
 	if mtl, err := purego.Dlopen("/System/Library/Frameworks/Metal.framework/Metal", purego.RTLD_NOW|purego.RTLD_GLOBAL); err == nil {
 		if create, err := purego.Dlsym(mtl, "MTLCreateSystemDefaultDevice"); err == nil {
 			if device, _, _ := purego.SyscallN(create); device != 0 {
-				tex := objc.ID(img.GPU.GPUTexture(scene.Metal, device))
+				tex := objc.ID(img.GPU.GPUTexture(scene.Metal, device, 0))
 				if tex == 0 || tex.Send(objc.RegisterName("width")) != 3 || tex.Send(objc.RegisterName("iosurface")) != objc.ID(red) {
 					t.Errorf("the Metal texture %x does not show the surface", tex)
 				}

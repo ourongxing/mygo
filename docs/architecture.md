@@ -2021,16 +2021,23 @@ build` like mygo-runtime and released with the same version.
     into the user's cache once, which packaged apps never do.
     `internal/themes` writes `ghostty_themes.go` from the themes archive
     the pinned Ghostty names.
-- **game** has what games need beyond what apps do, opt-in, out of core
-  `ui`, on its public API only. `View` is a focusable box whose loop is
-  made with it, once, as the element is: its input handler gathers keys (by `PhysicalKey`),
-  buttons and wheel into the `Input` of the next step, and its draw
-  function asks for the next frame (`AnimationFrame`), adds the time since
-  the last frame (`Painter.Now`, at most a quarter of a second) and runs
-  the steps it covers before `Draw`. `Camera.Transform` is a `ui.Matrix`
-  (`Painter.Transform`), snapped to device pixels when unturned.
-  Its package `gamepad`, like `audio`, stands apart from windows and the
-  main thread. One mutex guards the pads. `Pads` asks the platform's `scan` for
+- **game** adds a game loop using the public `ui` API. `View` creates a
+  focusable box that collects keys (by `PhysicalKey`), buttons and wheel
+  events for the next step. On each paint it takes the elapsed time from
+  `Painter.Now` (up to a quarter of a second), runs the fixed steps it
+  covers and calls `Draw` with the remaining fraction of a step.
+  `FrameRate` can limit repaints independently. Input wakes a paced view
+  until the next step consumes the event. `Camera.Transform` returns a
+  `ui.Matrix` snapped to device pixels when unturned.
+  The opt-in `game/spritestack` package shares scene data and camera
+  projection across two paths. `Canvas` draws strips using `ui/shader`.
+  `Renderer` owns a depth buffer, renders through `internal/gpu/metal`
+  on macOS or in software, and presents a picture through `imagesrc.Frames`.
+  The Metal queue and texture are shared with the UI for presentation.
+  `game/spatial`, `game/particles` and `game/audio` work without a renderer.
+  Levels, ground shaders, menus and combat belong to the Field example.
+  `game/gamepad` works independently of windows and the main thread.
+  One mutex guards the pads. `Pads` asks the platform's `scan` for
   the devices connected at most once a second, handing it the devices it
   has so that it reuses them, and a device that is gone, from a scan or
   when read, disconnects its pad. `State` reads a device on the calling
